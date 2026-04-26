@@ -1,0 +1,51 @@
+# docker-compose.yml — local stack with the corpus baked into the image.
+#
+#   docker compose up --build       # build + run
+#   docker compose up               # subsequent runs (reuses image)
+#   docker compose down             # stop
+#
+# To iterate on the Go server without re-running the (slow) corpus build,
+# use the `app-bare` service which mounts ./dist read-only.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime
+    image: quran-api:latest
+    ports: ["8080:8080"]
+    restart: unless-stopped
+    environment:
+      ADDR: ":8080"
+      DIST_DIR: "/data"
+      # Set these to enable Statically.io font CDN URLs:
+      CDN_OWNER: ${CDN_OWNER:-}
+      CDN_REPO:  ${CDN_REPO:-}
+      CDN_REF:   ${CDN_REF:-main}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/v2/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+  # Same binary, no baked corpus — host-built ./dist is mounted at /data.
+  # Use this while iterating on the Go server (skips the ~3 min corpus stage).
+  app-bare:
+    profiles: ["dev"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runtime-bare
+    image: quran-api:bare
+    ports: ["8081:8080"]
+    volumes:
+      - ./dist:/data:ro
+    environment:
+      ADDR: ":8080"
+      DIST_DIR: "/data"
+      # Set these to enable Statically.io font CDN URLs:
+      CDN_OWNER: ${CDN_OWNER:-}
+      CDN_REPO:  ${CDN_REPO:-}
+      CDN_REF:   ${CDN_REF:-main}

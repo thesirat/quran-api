@@ -1,0 +1,58 @@
+name: reproducible-corpus
+
+# Builds the corpus twice on the same runner and fails if any .db file
+# differs between runs. Run manually for now; hook into release CI once
+# we've verified it stays green for several weeks.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly sanity check (Sunday 07:00 UTC). Catches regressions from
+    # dependency updates or upstream data changes.
+    - cron: '0 7 * * 0'
+
+jobs:
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned deps
+        run: pip install -r requirements.txt
+
+      - name: First build
+        env:
+          PYTHONHASHSEED: '0'
+          TZ: UTC
+          LC_ALL: C.UTF-8
+          SOURCE_DATE_EPOCH: '1704067200'
+        run: |
+          mkdir -p dist1
+          python -m scripts.build_db --out dist1
+          (cd dist1 && find . -name '*.db' -exec sha256sum {} \;) | sort > /tmp/dist1.sha
+
+      - name: Second build
+        env:
+          PYTHONHASHSEED: '0'
+          TZ: UTC
+          LC_ALL: C.UTF-8
+          SOURCE_DATE_EPOCH: '1704067200'
+        run: |
+          mkdir -p dist2
+          python -m scripts.build_db --out dist2
+          (cd dist2 && find . -name '*.db' -exec sha256sum {} \;) | sort > /tmp/dist2.sha
+
+      - name: Compare hashes
+        run: |
+          echo "=== build 1 ===" && cat /tmp/dist1.sha
+          echo "=== build 2 ===" && cat /tmp/dist2.sha
+          if ! diff -u /tmp/dist1.sha /tmp/dist2.sha; then
+            echo "::error::corpus is NOT reproducible — see diff above"
+            exit 1
+          fi
+          echo "✅ corpus byte-identical across builds"

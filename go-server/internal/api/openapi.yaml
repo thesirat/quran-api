@@ -1,0 +1,877 @@
+openapi: 3.1.0
+info:
+  title: Quran API
+  version: 2.0.0
+  summary: Read-only Quran corpus over HTTP — verses, words, morphology, translations, tafsirs, audio, fonts.
+  description: |
+    A high-throughput, read-only REST API over the Quran corpus. The full
+    corpus is served from mmap'd SQLite databases as a single static Go
+    binary; responses are JSON by default and MessagePack on opt-in
+    (`?format=msgpack` or `Accept: application/msgpack`).
+
+    **Verse identifiers.** Verses are addressed by either the canonical
+    surah:ayah string (`2:255`) or the integer id `surah * 1000 + ayah`
+    (`2255`).
+
+    **Response envelope.** Every successful response wraps the payload in
+    `{ "data": ..., "meta"?: {...} }`. List endpoints always populate `meta`
+    (with at minimum `total`); paginated ones add `limit` and `offset`.
+    Errors uniformly return `{ "error": { status, type, title, detail? } }`.
+    The `X-Request-Id` response header carries a per-request correlation id.
+
+    **`?include=` and `?text=`.** Verse-shaped endpoints
+    (`/verse/{key}`, `/verses`, `/range/{field}/{n}`, `/surah/{id}/verses`,
+    next/prev/random) accept include tokens to embed sibling resources in
+    one round-trip:
+
+    - simple: `words`, `morphology`, `themes`, `similar`, `mutashabihat`
+    - tagged: `translation:<tid>`, `tafsir:<tid>`, `audio:<rid>`,
+      `transliteration:<lang>`
+
+    Tokens may be repeated or comma-separated. `?text=` controls which
+    script columns are emitted: `uthmani` (default), `simple`, `indopak`,
+    `tajweed`, `qpc_hafs`, `all`, or `none`.
+
+  license:
+    name: MIT
+servers:
+  - url: /v2
+    description: V2 API root
+
+tags:
+  - name: Verses
+  - name: Words
+  - name: Surahs
+  - name: Ranges
+  - name: Search
+  - name: Catalogs
+  - name: Fonts
+  - name: Health
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHealth'
+        '503':
+          description: Corpus unavailable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /verses:
+    get:
+      tags: [Verses]
+      summary: Bulk verse fetch
+      parameters:
+        - in: query
+          name: ids
+          required: true
+          schema: { type: string, example: '2:255,18:10,55:1' }
+          description: Comma-separated verse keys or canonical ids. Max 100 per call.
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VerseFull' }
+                  meta:
+                    type: object
+                    properties:
+                      total: { type: integer }
+                      requested: { type: integer }
+                      missing:
+                        type: array
+                        items: { type: string, example: '1:8' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /verse/random:
+    get:
+      tags: [Verses]
+      summary: Random verse
+      description: |
+        Picks a uniformly random verse_id. By default returns 302 to the
+        canonical `/v2/verse/{key}` URL (CDN-friendly: the redirect target
+        is cacheable). Pass `?inline=1` or any `?include=` token to receive
+        the verse body inline.
+      parameters:
+        - in: query
+          name: inline
+          schema: { type: string, enum: ['1'] }
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: Inline verse
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvelopeVerseFull' }
+        '302':
+          description: Redirect to canonical verse URL
+          headers:
+            Location:
+              schema: { type: string, example: /v2/verse/55:13 }
+
+  /verse/{key}:
+    get:
+      tags: [Verses]
+      summary: Get a verse
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvelopeVerseFull' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /verse/{key}/words:
+    get:
+      tags: [Words]
+      summary: Words of a verse
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Word' }
+                  meta: { type: object, properties: { total: { type: integer } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /verse/{key}/morphology:
+    get:
+      tags: [Words]
+      summary: Per-word morphology
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { $ref: '#/components/schemas/MorphSegment' }
+                    description: Keyed by word position within the verse.
+
+  /verse/{key}/translation/{tid}:
+    get:
+      tags: [Verses]
+      summary: A single translation entry for one verse
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - in: path
+          name: tid
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TranslationEntry' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /verse/{key}/tafsir/{tid}:
+    get:
+      tags: [Verses]
+      summary: A single tafsir entry for one verse
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - in: path
+          name: tid
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/TafsirEntry' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /verse/{key}/audio/{rid}:
+    get:
+      tags: [Verses]
+      summary: Audio metadata + word-level segments for one verse
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - in: path
+          name: rid
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/AyahAudio' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /verse/{key}/transliteration/{lang}:
+    get:
+      tags: [Verses]
+      summary: Transliteration text in a given language
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - in: path
+          name: lang
+          required: true
+          schema: { type: string, example: english }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      verse_id: { type: integer }
+                      lang:     { type: string }
+                      text:     { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /verse/{key}/themes:
+    get:
+      tags: [Verses]
+      summary: Theme tags for one verse
+      parameters: [{ $ref: '#/components/parameters/VerseKey' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      verse_id: { type: integer }
+                      themes:
+                        type: array
+                        items: { type: string }
+
+  /verse/{key}/similar:
+    get:
+      tags: [Verses]
+      summary: Similar-ayah pairs anchored on this verse
+      parameters: [{ $ref: '#/components/parameters/VerseKey' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SimilarPair' }
+
+  /verse/{key}/mutashabihat:
+    get:
+      tags: [Verses]
+      summary: Mutashabihat (repeated phrase) pairs
+      parameters: [{ $ref: '#/components/parameters/VerseKey' }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/MutashabihatPair' }
+
+  /verse/{key}/next:
+    get:
+      tags: [Verses]
+      summary: Next verse in recitation order
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvelopeVerseFull' }
+        '404':
+          description: No neighbor (called on first/last verse)
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /verse/{key}/prev:
+    get:
+      tags: [Verses]
+      summary: Previous verse in recitation order
+      parameters:
+        - $ref: '#/components/parameters/VerseKey'
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnvelopeVerseFull' }
+        '404':
+          description: No neighbor
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  /surahs:
+    get:
+      tags: [Surahs]
+      summary: List all 114 surahs
+      parameters:
+        - { in: query, name: limit,  schema: { type: integer, default: 500, maximum: 1000 } }
+        - { in: query, name: offset, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Surah' }
+                  meta: { $ref: '#/components/schemas/MetaList' }
+
+  /surah/{id}:
+    get:
+      tags: [Surahs]
+      summary: Surah metadata
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1, maximum: 114 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Surah' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /surah/{id}/verses:
+    get:
+      tags: [Surahs]
+      summary: Verses of a surah
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1, maximum: 114 } }
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+        - { in: query, name: limit,  schema: { type: integer, default: 286, maximum: 286 } }
+        - { in: query, name: offset, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VerseFull' }
+                  meta: { $ref: '#/components/schemas/MetaList' }
+
+  /surah/{id}/info:
+    get:
+      tags: [Surahs]
+      summary: Surah introductory text
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer, minimum: 1, maximum: 114 } }
+        - { in: query, name: lang, schema: { type: string, default: english } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/SurahInfo' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /range/{field}/{n}:
+    get:
+      tags: [Ranges]
+      summary: Verses by structural division
+      parameters:
+        - { in: path, name: field, required: true, schema: { type: string, enum: [page, juz, hizb, ruku, manzil, surah] } }
+        - { in: path, name: n,     required: true, schema: { type: integer, minimum: 1, maximum: 999 } }
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+      responses:
+        '200':
+          description: OK. When `?include=` is set, results are capped at 600 verses to bound fan-out.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/VerseFull' }
+                  meta:
+                    type: object
+                    properties:
+                      total: { type: integer }
+                      field: { type: string }
+                      n:     { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /search:
+    get:
+      tags: [Search]
+      summary: Word-level search (FTS5 / root / lemma / exact)
+      description: |
+        FTS5 full-text search by default; switch with `?type=root|lemma|exact`.
+        Arabic queries are normalised (NFKD, combining marks stripped) so
+        users can type with or without diacritics. When `?include=` is set
+        the response embeds the parent verses in `data.verses` (limit capped
+        at 50 in that mode).
+      parameters:
+        - { in: query, name: q, required: true, schema: { type: string }, description: 'Query text' }
+        - in: query
+          name: type
+          schema: { type: string, enum: [fts, root, lemma, exact], default: fts }
+        - $ref: '#/components/parameters/Include'
+        - $ref: '#/components/parameters/Text'
+        - { in: query, name: limit,  schema: { type: integer, default: 50, maximum: 1000 } }
+        - { in: query, name: offset, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      data:
+                        type: array
+                        items: { $ref: '#/components/schemas/Hit' }
+                      meta: { $ref: '#/components/schemas/MetaSearch' }
+                  - type: object
+                    properties:
+                      data:
+                        type: object
+                        properties:
+                          hits:
+                            type: array
+                            items: { $ref: '#/components/schemas/Hit' }
+                          verses:
+                            type: object
+                            additionalProperties: { $ref: '#/components/schemas/VerseFull' }
+                            description: Map of verse_id → full verse, deduplicated across hits.
+                      meta: { $ref: '#/components/schemas/MetaSearch' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /word/{wid}:
+    get:
+      tags: [Words]
+      summary: Resolve a word by id
+      parameters: [{ in: path, name: wid, required: true, schema: { type: integer } }]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Word' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /catalogs/translations:
+    get: { tags: [Catalogs], summary: All translations, responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EnvelopeListTranslations' } } } } } }
+
+  /catalogs/tafsirs:
+    get: { tags: [Catalogs], summary: All tafsirs, responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EnvelopeListTafsirs' } } } } } }
+
+  /catalogs/recitations:
+    get: { tags: [Catalogs], summary: All recitations, responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EnvelopeListRecitations' } } } } } }
+
+  /catalogs/transliterations:
+    get: { tags: [Catalogs], summary: Available transliteration languages, responses: { '200': { description: OK } } }
+
+  /catalogs/surah-info-langs:
+    get: { tags: [Catalogs], summary: Available surah-info languages, responses: { '200': { description: OK } } }
+
+  /fonts:
+    get: { tags: [Fonts], summary: Font catalog, responses: { '200': { description: OK } } }
+
+  /fonts/{id}:
+    get:
+      tags: [Fonts]
+      summary: Font detail (with CDN URLs per file)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: OK }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /fonts/{id}/{filename}:
+    get:
+      tags: [Fonts]
+      summary: 302 redirect to CDN
+      parameters:
+        - { in: path, name: id,       required: true, schema: { type: string } }
+        - { in: path, name: filename, required: true, schema: { type: string } }
+      responses:
+        '302': { description: Redirect to Statically.io CDN URL }
+        '503': { description: CDN not configured }
+
+  /openapi.yaml:
+    get: { tags: [Health], summary: This OpenAPI spec (YAML), responses: { '200': { description: OK } } }
+  /openapi.json:
+    get: { tags: [Health], summary: This OpenAPI spec (JSON), responses: { '200': { description: OK } } }
+
+components:
+  parameters:
+    VerseKey:
+      in: path
+      name: key
+      required: true
+      schema:
+        type: string
+        example: '2:255'
+        description: Either `surah:ayah` (e.g. `2:255`) or canonical id (`2255`).
+    Include:
+      in: query
+      name: include
+      style: form
+      explode: true
+      schema:
+        type: array
+        items: { type: string }
+      description: |
+        Comma-separated and/or repeated. Tokens: `words`, `morphology`,
+        `themes`, `similar`, `mutashabihat`, `translation:<tid>`,
+        `tafsir:<tid>`, `audio:<rid>`, `transliteration:<lang>`.
+    Text:
+      in: query
+      name: text
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          type: string
+          enum: [uthmani, simple, indopak, tajweed, qpc_hafs, all, none]
+      description: Which script columns to emit. Defaults to `uthmani` only.
+
+  responses:
+    NotFound:
+      description: Not found
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    BadRequest:
+      description: Bad request
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [status, type, title]
+          properties:
+            status: { type: integer, example: 404 }
+            type:   { type: string,  example: not_found }
+            title:  { type: string,  example: 'verse not found' }
+            detail: { type: string }
+    MetaList:
+      type: object
+      properties:
+        total:  { type: integer }
+        limit:  { type: integer }
+        offset: { type: integer }
+    MetaSearch:
+      type: object
+      properties:
+        q:      { type: string }
+        type:   { type: string }
+        total:  { type: integer }
+        limit:  { type: integer }
+        offset: { type: integer }
+    EnvelopeHealth:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            status:         { type: string, example: ok }
+            verse_count:    { type: integer }
+            corpus_version: { type: string }
+    VerseTexts:
+      type: object
+      properties:
+        uthmani:  { type: string }
+        simple:   { type: string }
+        indopak:  { type: string }
+        tajweed:  { type: string }
+        qpc_hafs: { type: string }
+    VerseMeta:
+      type: object
+      properties:
+        verse_id:    { type: integer, example: 2255 }
+        verse_key:   { type: string,  example: '2:255' }
+        surah:       { type: integer }
+        ayah:        { type: integer }
+        page:        { type: integer }
+        juz:         { type: integer }
+        hizb:        { type: integer }
+        rub_el_hizb: { type: integer }
+        ruku:        { type: integer }
+        manzil:      { type: integer }
+        words_count: { type: integer }
+    VerseFull:
+      allOf:
+        - $ref: '#/components/schemas/VerseMeta'
+        - type: object
+          properties:
+            text:             { $ref: '#/components/schemas/VerseTexts' }
+            words:            { type: array, items: { $ref: '#/components/schemas/Word' } }
+            morphology:
+              type: object
+              additionalProperties:
+                type: array
+                items: { $ref: '#/components/schemas/MorphSegment' }
+            translations:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/TranslationEntry' }
+            tafsirs:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/TafsirEntry' }
+            audios:
+              type: object
+              additionalProperties: { $ref: '#/components/schemas/AyahAudio' }
+            transliterations:
+              type: object
+              additionalProperties: { type: string }
+            themes:
+              type: array
+              items: { type: string }
+            similar:
+              type: array
+              items: { $ref: '#/components/schemas/SimilarPair' }
+            mutashabihat:
+              type: array
+              items: { $ref: '#/components/schemas/MutashabihatPair' }
+    EnvelopeVerseFull:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/VerseFull' }
+    Word:
+      type: object
+      properties:
+        word_id:    { type: integer }
+        verse_id:   { type: integer }
+        position:   { type: integer }
+        page:       { type: integer }
+        line:       { type: integer }
+        uthmani:    { type: string }
+        indopak:    { type: string }
+        simple:     { type: string }
+        tajweed:    { type: string }
+        qpc_hafs:   { type: string }
+        code_v1:    { type: string }
+        code_v2:    { type: string }
+        pause_mark: { type: string }
+    MorphSegment:
+      type: object
+      properties:
+        seg_index:     { type: integer }
+        form:          { type: string }
+        pos:           { type: string }
+        segment_type:  { type: string }
+        root:          { type: string }
+        lemma:         { type: string }
+        gender:        { type: string }
+        number:        { type: string }
+        case:          { type: string }
+        state:         { type: string }
+        aspect:        { type: string }
+        voice:         { type: string }
+        mood:          { type: string }
+        person:        { type: string }
+        verb_form:     { type: string }
+        syntax_role:   { type: string }
+        declinability: { type: string }
+        case_mood:     { type: string }
+        gloss:         { type: string }
+    Translation:
+      type: object
+      properties:
+        id:        { type: integer }
+        name:      { type: string }
+        language:  { type: string }
+        author:    { type: string }
+        direction: { type: string }
+    TranslationEntry:
+      type: object
+      properties:
+        text: { type: string }
+        footnotes:
+          type: array
+          items: { type: object }
+    Tafsir:
+      type: object
+      properties:
+        id:       { type: integer }
+        name:     { type: string }
+        language: { type: string }
+        author:   { type: string }
+        type:     { type: string }
+    TafsirEntry:
+      type: object
+      properties:
+        verse_id:   { type: integer }
+        text:       { type: string, description: 'HTML body of the tafsir entry' }
+        group_from: { type: integer }
+        group_to:   { type: integer }
+    Recitation:
+      type: object
+      properties:
+        id:             { type: integer }
+        reciter:        { type: string }
+        name:           { type: string }
+        style:          { type: string }
+        audio_format:   { type: string }
+        url_template:   { type: string }
+        segments_count: { type: integer }
+        files_count:    { type: integer }
+        relative_path:  { type: string }
+    AyahAudio:
+      type: object
+      properties:
+        verse_id:    { type: integer }
+        url:         { type: string, format: uri }
+        duration_ms: { type: integer }
+        segments:
+          type: array
+          items: { $ref: '#/components/schemas/AudioSegment' }
+    AudioSegment:
+      type: object
+      properties:
+        word:     { type: integer }
+        start_ms: { type: integer }
+        end_ms:   { type: integer }
+    Surah:
+      type: object
+      properties:
+        id:               { type: integer }
+        name_arabic:      { type: string }
+        name_simple:      { type: string }
+        name_complex:     { type: string }
+        revelation_place: { type: string }
+        revelation_order: { type: integer }
+        verses_count:     { type: integer }
+        bismillah_pre:    { type: boolean }
+        first_page:       { type: integer }
+        last_page:        { type: integer }
+        bismillah:        { type: string, description: 'Uthmani text of the basmala (when bismillah_pre is true)' }
+    SurahInfo:
+      type: object
+      properties:
+        surah_number: { type: integer }
+        lang:         { type: string }
+        surah_name:   { type: string }
+        text:         { type: string }
+        short_text:   { type: string }
+    SimilarPair:
+      type: object
+      properties:
+        score:               { type: integer }
+        coverage:            { type: integer }
+        matched_words_count: { type: integer }
+        match_words:         { type: string, description: 'JSON-encoded list of matched word indices' }
+    MutashabihatPair:
+      type: object
+      properties:
+        match_positions: { type: string, description: 'JSON-encoded character ranges' }
+    Hit:
+      type: object
+      properties:
+        word_id:   { type: integer }
+        verse_id:  { type: integer }
+        verse_key: { type: string }
+        surah:     { type: integer }
+        ayah:      { type: integer }
+        position:  { type: integer }
+        uthmani:   { type: string }
+        simple:    { type: string }
+        indopak:   { type: string }
+        qpc_hafs:  { type: string }
+    EnvelopeListTranslations:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Translation' }
+        meta: { $ref: '#/components/schemas/MetaList' }
+    EnvelopeListTafsirs:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Tafsir' }
+        meta: { $ref: '#/components/schemas/MetaList' }
+    EnvelopeListRecitations:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Recitation' }
+        meta: { $ref: '#/components/schemas/MetaList' }

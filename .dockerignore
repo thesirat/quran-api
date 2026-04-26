@@ -1,0 +1,34 @@
+# Trim the Docker build context — anything that isn't a real source input
+# slows builds and can confuse layer caching.
+
+# Dev workspaces
+.git
+.github
+.idea
+.cursor
+.claude
+.claude-flow
+.vscode
+
+# Python venv / build artifacts
+venv
+__pycache__
+*.pyc
+*.pyo
+.pytest_cache
+
+# Pre-built corpus & local Go binary (the image rebuilds them itself)
+dist
+go-server/quran-api
+go-server/vendor
+go-server/dist
+
+# Smoke fixtures (runtime artifacts)
+tests/smoke/fixtures-*
+
+# Docs / OS junk
+docs
+*.md
+.DS_Store
+.env
+.env*

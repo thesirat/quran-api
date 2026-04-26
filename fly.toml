@@ -1,0 +1,76 @@
+# fly.toml — Quran API v2 (Go + SQLite, single static deployment).
+#
+# Deploy:
+#   1. Build the corpus locally: `python3 -m scripts.build_db --out ./dist`
+#   2. Mount it onto the Fly volume at /data, OR bake it into the image
+#      (preferred for immutability).
+#   3. `fly deploy` — single machine is plenty for a read-only API.
+
+app = "quran-api"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+  # The image bakes the corpus in (DIST_DIR=/data is COPY'd at build time),
+  # so no Fly volume is required. Drop --build-arg SKIP_CORPUS=1 if you want
+  # to mount a volume instead — see [[mounts]] below.
+
+[env]
+  ADDR     = ":8080"
+  DIST_DIR = "/data"
+  # Statically.io serves font binaries — set these to your repo coords.
+  # Pin CDN_REF to a commit SHA in production for immutable assets.
+  CDN_OWNER = "vendelieu"
+  CDN_REPO  = "quran-api"
+  CDN_REF   = "main"
+
+# Wave 3.5: volume-based deployment (recommended for ops at scale).
+# Trade-offs vs the baked image:
+#   + image drops from ~900 MB → ~30 MB (binary + alpine), faster CI + boot
+#   + corpus updates ship via `fly volume snapshots` instead of a full rebuild
+#   + tafsir-only updates don't touch the binary
+#   - one-time setup: build the bare image (`docker build --target runtime-bare`),
+#     create the volume, copy the initial corpus into it
+#
+# Enable by:
+#   1. Building the bare image: docker build --target runtime-bare -t quran-api:bare .
+#   2. fly volume create quran_corpus --region fra --size 2 --yes
+#   3. Seed the volume once via a Fly machine that mounts it +
+#      `tar c dist/ | fly ssh console -C 'tar x -C /data'`
+#   4. Uncomment the [[mounts]] block below.
+#   5. Switch [build].dockerfile target to runtime-bare via build.target.
+#
+# Hot-update flow once enabled:
+#   - Sidecar / cron pulls new corpus snapshot, atomically swaps DB files in /data.
+#   - `fly ssh console -C 'kill -HUP 1'` validates the new corpus without restart.
+#   - On clean validation, `fly machine restart` activates it (CDN absorbs the
+#     1-2s window; in-flight TCP is drained by Fly).
+#
+# [[mounts]]
+#   source      = "quran_corpus"
+#   destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https   = true
+  auto_stop_machines  = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type       = "requests"
+    soft_limit = 200
+    hard_limit = 500
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout  = "5s"
+    grace_period = "5s"
+    method   = "GET"
+    path     = "/v2/health"
+
+[[vm]]
+  cpu_kind = "shared"
+  cpus     = 1
+  memory   = "512mb"

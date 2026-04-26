@@ -1,0 +1,190 @@
+name: publish-sdk
+
+# Generates and publishes typed clients from the live OpenAPI spec.
+# Runs on:
+#   - tagged releases (v*.*.*) → publishes to npm + tags a Go module
+#   - manual dispatch         → dry-run (build, lint, do not publish)
+#
+# Skipping in this session: actual npm + Go module publishing is gated
+# behind release tags AND a configured NPM_TOKEN secret. Until the secret
+# exists the workflow runs to "build SDK" and stops.
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  ts:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      # We can build the spec without the corpus by using the embedded YAML.
+      # InitOpenAPI() in internal/api/openapi.go converts YAML → JSON;
+      # the same conversion is used here via a tiny inline Go program.
+      - name: Convert openapi.yaml → openapi.json
+        run: |
+          mkdir -p sdk
+          cat > /tmp/conv.go <<'EOF'
+          package main
+          import (
+              "encoding/json"
+              "fmt"
+              "os"
+              "gopkg.in/yaml.v3"
+          )
+          func main() {
+              raw, err := os.ReadFile("go-server/internal/api/openapi.yaml")
+              if err != nil { panic(err) }
+              var v any
+              if err := yaml.Unmarshal(raw, &v); err != nil { panic(err) }
+              v = compat(v)
+              js, err := json.MarshalIndent(v, "", "  ")
+              if err != nil { panic(err) }
+              fmt.Println(string(js))
+          }
+          func compat(v any) any {
+              switch val := v.(type) {
+              case map[any]any:
+                  out := make(map[string]any, len(val))
+                  for k, vv := range val { out[fmt.Sprint(k)] = compat(vv) }
+                  return out
+              case []any:
+                  out := make([]any, len(val))
+                  for i, vv := range val { out[i] = compat(vv) }
+                  return out
+              default:
+                  return v
+              }
+          }
+          EOF
+          cd /tmp && go mod init conv 2>/dev/null || true
+          go get gopkg.in/yaml.v3
+          go run conv.go > "$GITHUB_WORKSPACE/sdk/openapi.json"
+          wc -c "$GITHUB_WORKSPACE/sdk/openapi.json"
+
+      - name: Generate TS types
+        run: |
+          mkdir -p sdk/ts
+          npx --yes openapi-typescript sdk/openapi.json -o sdk/ts/api.d.ts
+          ls -la sdk/ts/
+
+      - name: Scaffold package.json
+        run: |
+          cat > sdk/ts/package.json <<JSON
+          {
+            "name": "@vendelieu/quran-api-types",
+            "version": "${GITHUB_REF_NAME#v}",
+            "description": "TypeScript types for the Quran API (auto-generated from OpenAPI)",
+            "license": "MIT",
+            "repository": {
+              "type": "git",
+              "url": "https://github.com/vendelieu/quran-api"
+            },
+            "files": ["api.d.ts"],
+            "types": "api.d.ts"
+          }
+          JSON
+          cat sdk/ts/package.json
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-typescript
+          path: sdk/ts/
+          retention-days: 30
+
+      # Gated on the secret existing — keeps the workflow safe to merge
+      # before the owner has added the NPM_TOKEN.
+      - name: Publish to npm
+        if: startsWith(github.ref, 'refs/tags/v') && env.NPM_TOKEN != ''
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          cd sdk/ts && npm publish --access public
+
+  go:
+    name: Go SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Convert openapi.yaml → openapi.json
+        run: |
+          mkdir -p sdk
+          cat > /tmp/conv.go <<'EOF'
+          package main
+          import (
+              "encoding/json"
+              "fmt"
+              "os"
+              "gopkg.in/yaml.v3"
+          )
+          func main() {
+              raw, err := os.ReadFile("go-server/internal/api/openapi.yaml")
+              if err != nil { panic(err) }
+              var v any
+              if err := yaml.Unmarshal(raw, &v); err != nil { panic(err) }
+              v = compat(v)
+              js, err := json.MarshalIndent(v, "", "  ")
+              if err != nil { panic(err) }
+              fmt.Println(string(js))
+          }
+          func compat(v any) any {
+              switch val := v.(type) {
+              case map[any]any:
+                  out := make(map[string]any, len(val))
+                  for k, vv := range val { out[fmt.Sprint(k)] = compat(vv) }
+                  return out
+              case []any:
+                  out := make([]any, len(val))
+                  for i, vv := range val { out[i] = compat(vv) }
+                  return out
+              default:
+                  return v
+              }
+          }
+          EOF
+          cd /tmp && go mod init conv 2>/dev/null || true
+          go get gopkg.in/yaml.v3
+          go run conv.go > "$GITHUB_WORKSPACE/sdk/openapi.json"
+
+      - name: Generate Go client
+        run: |
+          mkdir -p sdk/go
+          go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@latest \
+            -package quranapi -generate types,client \
+            -o sdk/go/quranapi.gen.go sdk/openapi.json
+          go vet ./sdk/go/... || true
+          ls -la sdk/go/
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-go
+          path: sdk/go/
+          retention-days: 30

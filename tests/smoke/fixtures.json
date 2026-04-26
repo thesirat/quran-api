@@ -1,0 +1,59 @@
+[
+  { "name": "health",                   "path": "/v2/health" },
+
+  { "name": "verse_2_255",              "path": "/v2/verse/2:255" },
+  { "name": "verse_2_255_text_all",     "path": "/v2/verse/2:255?text=all" },
+  { "name": "verse_2_255_text_none",    "path": "/v2/verse/2:255?text=none" },
+  { "name": "verse_2_255_words",        "path": "/v2/verse/2:255/words" },
+  { "name": "verse_2_255_words_text_all","path": "/v2/verse/2:255/words?text=all" },
+  { "name": "verse_2_255_morphology",   "path": "/v2/verse/2:255/morphology" },
+  { "name": "verse_1_1",                "path": "/v2/verse/1:1" },
+  { "name": "verse_1_1_words_inline",   "path": "/v2/verse/1:1?words=true" },
+  { "name": "verse_1_1_include_kitchen_sink", "path": "/v2/verse/1:1?include=words,morphology,translation:131,tafsir:23,audio:103,themes,similar,mutashabihat&text=uthmani" },
+  { "name": "verse_1_1_translation_131","path": "/v2/verse/1:1/translation/131" },
+  { "name": "verse_1_1_tafsir_23",      "path": "/v2/verse/1:1/tafsir/23" },
+  { "name": "verse_1_1_audio_103",      "path": "/v2/verse/1:1/audio/103" },
+  { "name": "verse_2_255_themes",       "path": "/v2/verse/2:255/themes" },
+  { "name": "verse_2_255_similar",      "path": "/v2/verse/2:255/similar" },
+
+  { "name": "verse_by_id_2255",         "path": "/v2/verse/2255" },
+  { "name": "verse_1_7_next",           "path": "/v2/verse/1:7/next" },
+  { "name": "verse_2_1_prev",           "path": "/v2/verse/2:1/prev" },
+  { "name": "verse_1_1_prev_404",       "path": "/v2/verse/1:1/prev" },
+  { "name": "verse_114_6_next_404",     "path": "/v2/verse/114:6/next" },
+  { "name": "verse_next_with_include",  "path": "/v2/verse/1:7/next?include=translation:131&text=uthmani" },
+
+  { "name": "surahs",                   "path": "/v2/surahs" },
+  { "name": "surahs_paginated",         "path": "/v2/surahs?limit=5&offset=10" },
+  { "name": "surah_1",                  "path": "/v2/surah/1" },
+  { "name": "surah_2_with_bismillah",   "path": "/v2/surah/2" },
+  { "name": "surah_9_no_bismillah",     "path": "/v2/surah/9" },
+  { "name": "surah_114",                "path": "/v2/surah/114" },
+  { "name": "surah_1_verses",           "path": "/v2/surah/1/verses" },
+
+  { "name": "range_page_1",             "path": "/v2/range/page/1" },
+  { "name": "range_juz_30",             "path": "/v2/range/juz/30" },
+  { "name": "range_hizb_1",             "path": "/v2/range/hizb/1" },
+  { "name": "range_page_1_with_translation", "path": "/v2/range/page/1?include=translation:131&text=none" },
+  { "name": "range_juz_30_meta_only",   "path": "/v2/range/juz/30?text=none" },
+
+  { "name": "verses_bulk",              "path": "/v2/verses?ids=1:1,2:255,55:1,55:13&text=uthmani" },
+  { "name": "verses_bulk_with_includes","path": "/v2/verses?ids=1:1,1:7&include=translation:131,audio:103&text=uthmani" },
+  { "name": "verses_bulk_missing",      "path": "/v2/verses?ids=1:1,1:8,1:7" },
+
+  { "name": "search_root_alh",          "path": "/v2/search?q=%D8%A3%D9%84%D9%87&type=root&limit=5" },
+  { "name": "search_fts_rahman",        "path": "/v2/search?q=%D8%B1%D8%AD%D9%85%D9%86&limit=5" },
+  { "name": "search_fts_rahman_diacritized", "path": "/v2/search?q=%D8%B1%D9%8E%D8%AD%D9%92%D9%85%D9%8E%D9%86&limit=5" },
+  { "name": "search_fts_with_includes", "path": "/v2/search?q=%D8%B1%D8%AD%D9%85%D9%86&include=translation:131&limit=3&text=uthmani" },
+  { "name": "search_invalid_type",      "path": "/v2/search?q=anything&type=bogus" },
+
+  { "name": "word_1",                   "path": "/v2/word/1" },
+
+  { "name": "catalog_translations",     "path": "/v2/catalogs/translations" },
+  { "name": "catalog_tafsirs",          "path": "/v2/catalogs/tafsirs" },
+  { "name": "catalog_recitations",      "path": "/v2/catalogs/recitations" },
+  { "name": "catalog_transliterations", "path": "/v2/catalogs/transliterations" },
+
+  { "name": "fonts_catalog",            "path": "/v2/fonts" },
+  { "name": "font_237",                 "path": "/v2/fonts/237" }
+]
