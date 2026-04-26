@@ -1,34 +1,34 @@
 {
   "version": 1,
-  "updatedAt": 1775947470474,
+  "updatedAt": 1777233966677,
   "nodeCount": 4,
   "nodes": {
     "mem-MEMORY-memory-index": {
       "id": "mem-MEMORY-memory-index",
       "category": "core",
-      "confidence": 0.5,
-      "accessCount": 0,
+      "confidence": 0.7500000000000002,
+      "accessCount": 5,
       "createdAt": 1775734934124
     },
     "mem-project_quran_api----": {
       "id": "mem-project_quran_api----",
       "category": "project_quran_api",
-      "confidence": 0.5,
-      "accessCount": 0,
+      "confidence": 0.7500000000000002,
+      "accessCount": 5,
       "createdAt": 1775734934124
     },
     "mem-project_arch_migration----": {
       "id": "mem-project_arch_migration----",
       "category": "project_arch_migration",
-      "confidence": 0.5,
-      "accessCount": 0,
+      "confidence": 0.7500000000000002,
+      "accessCount": 5,
       "createdAt": 1775734934125
     },
     "insight-1775742529317-8grp": {
       "id": "insight-1775742529317-8grp",
       "category": "insights",
-      "confidence": 0.5,
-      "accessCount": 0,
+      "confidence": 0.7500000000000002,
+      "accessCount": 5,
       "createdAt": 1775742529317
     }
   },

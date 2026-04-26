@@ -526,5 +526,149 @@
         "accessCount": 7
       }
     ]
+  },
+  {
+    "timestamp": 1775952197143,
+    "nodes": 4,
+    "edges": 0,
+    "pageRankSum": 1,
+    "confidences": [
+      0.49,
+      0.49,
+      0.49,
+      0.49
+    ],
+    "accessCounts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "topPatterns": [
+      {
+        "id": "mem-MEMORY-memory-index",
+        "summary": "Memory Index",
+        "confidence": 0.49,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "mem-project_quran_api----",
+        "summary": "---",
+        "confidence": 0.49,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "mem-project_arch_migration----",
+        "summary": "---",
+        "confidence": 0.49,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "insight-1775742529317-8grp",
+        "summary": "Frequently edited: unknown (106x)",
+        "confidence": 0.49,
+        "pageRank": 0.25,
+        "accessCount": 0
+      }
+    ]
+  },
+  {
+    "timestamp": 1776026608882,
+    "nodes": 4,
+    "edges": 0,
+    "pageRankSum": 1,
+    "confidences": [
+      0.475,
+      0.475,
+      0.475,
+      0.475
+    ],
+    "accessCounts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "topPatterns": [
+      {
+        "id": "mem-MEMORY-memory-index",
+        "summary": "Memory Index",
+        "confidence": 0.475,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "mem-project_quran_api----",
+        "summary": "---",
+        "confidence": 0.475,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "mem-project_arch_migration----",
+        "summary": "---",
+        "confidence": 0.475,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "insight-1775742529317-8grp",
+        "summary": "Frequently edited: unknown (106x)",
+        "confidence": 0.475,
+        "pageRank": 0.25,
+        "accessCount": 0
+      }
+    ]
+  },
+  {
+    "timestamp": 1777230206328,
+    "nodes": 4,
+    "edges": 0,
+    "pageRankSum": 1,
+    "confidences": [
+      0.415,
+      0.415,
+      0.415,
+      0.415
+    ],
+    "accessCounts": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "topPatterns": [
+      {
+        "id": "mem-MEMORY-memory-index",
+        "summary": "Memory Index",
+        "confidence": 0.415,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "mem-project_quran_api----",
+        "summary": "---",
+        "confidence": 0.415,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "mem-project_arch_migration----",
+        "summary": "---",
+        "confidence": 0.415,
+        "pageRank": 0.25,
+        "accessCount": 0
+      },
+      {
+        "id": "insight-1775742529317-8grp",
+        "summary": "Frequently edited: unknown (106x)",
+        "confidence": 0.415,
+        "pageRank": 0.25,
+        "accessCount": 0
+      }
+    ]
   }
 ]

@@ -1,3 +1,6 @@
-requests
-tqdm
-playwright
+# Pinned deps for reproducible corpus builds. Bump intentionally; never
+# allow `pip install -U` in CI.
+requests==2.32.3
+tqdm==4.66.5
+playwright==1.47.0
+zstandard==0.23.0
